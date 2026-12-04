@@ -52,6 +52,35 @@ Exemplo de saída (dados fictícios):
 
 O resultado é uma **média diária**. `gib_dia_total` é o que o kit mede; `gib_dia_total_rede_est` é esse valor com o fator de rede (veja abaixo). A projeção mensal/anual e o custo ficam na estimativa de conectividade feita a partir desses números.
 
+### Exemplo: automatizar a coleta no seu ambiente
+
+O `01_coleta.sql` não informa o `instancia_id`: quem grava os dados é que o acrescenta, e ele deve ser o mesmo valor cadastrado em `inventario_instancia`. O script abaixo é um **ponto de partida** (testado contra MySQL local): percorre um CSV com as instâncias, roda a coleta em cada uma e grava no repositório central. Ajuste ao seu ambiente (acesso direto, SSH, API do DBaaS). Não coloque senhas no script; use login paths (`mysql_config_editor`) ou `~/.my.cnf`.
+
+```bash
+#!/usr/bin/env bash
+# Exemplo: roda sql/01_coleta.sql em cada instância de instancias.csv e grava em coleta_trafego,
+# acrescentando o instancia_id. Ajuste ao seu ambiente (acesso direto, SSH, API do DBaaS...).
+# Credenciais: não coloque senha aqui. Use login paths (mysql_config_editor) ou ~/.my.cnf.
+#
+# instancias.csv (com cabeçalho):  instancia_id,host,porta
+set -euo pipefail
+
+SQL_DIR=${SQL_DIR:-sql}
+ORIGEM_OPTS=${ORIGEM_OPTS:---login-path=coleta}                     # usuário de leitura nas instâncias
+CENTRAL_OPTS=${CENTRAL_OPTS:---login-path=central}                  # usuário do repositório central
+CSV=${1:-instancias.csv}
+
+tail -n +2 "$CSV" | while IFS=, read -r instancia_id host porta; do
+  echo "coletando $instancia_id ($host:$porta)" >&2
+  mysql $ORIGEM_OPTS -h "$host" -P "$porta" -N < "$SQL_DIR/01_coleta.sql" \
+  | awk -F'\t' -v id="$instancia_id" 'BEGIN{q="\047"}
+      NF==6 { u=$3; h=$4; gsub(q, "\\" q, u); gsub(q, "\\" q, h)
+              printf "INSERT INTO coleta_trafego VALUES (%s%s%s,%s%s%s,%s,%s%s%s,%s%s%s,%s,%s);\n",
+                     q,id,q, q,$1,q, $2, q,u,q, q,h,q, $5, $6 }' \
+  | mysql $CENTRAL_OPTS levantamento_rede
+done
+```
+
 **Por que rodar em todos os nós, e não só no primário?** Cada instância conta apenas o tráfego dos clientes conectados a ela. Leituras feitas nas réplicas não aparecem no primário, mas no TiDB passariam pela mesma conexão de rede, então precisam ser somadas. A análise agrupa primário e réplicas pelo `cluster_id`. Réplicas só-standby (sem aplicação conectada) retornam praticamente zero e podem ser puladas.
 
 ## Medido x rede real: fator de +10%

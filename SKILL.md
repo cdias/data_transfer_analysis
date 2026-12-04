@@ -29,6 +29,13 @@ Este kit **estima** quanto tráfego passaria pela rede entre as aplicações e c
    - Réplicas sem aplicação conectada retornam quase zero e podem ser puladas.
    - Se houver muitas conexões ativas, rodar primeiro numa instância e medir o tempo.
 
+   **Automatizar a coleta.** O `01_coleta.sql` não devolve o `instancia_id`; quem grava os dados o acrescenta, e ele deve coincidir com o cadastrado em `inventario_instancia`. Por isso é preciso um script adaptado ao ambiente real do cliente. Ajude o DBA a montá-lo:
+   - pergunte como ele acessa as instâncias (cliente `mysql` direto, SSH, API do DBaaS) e como identifica cada uma (hostname, ID do DBaaS); use esse identificador como `instancia_id`;
+   - parta do exemplo do `README.md` ("Exemplo: automatizar a coleta"): um CSV `instancia_id,host,porta`, um loop que roda o `01_coleta.sql`, acrescenta o `instancia_id` e insere em `coleta_trafego`;
+   - mostre o script ao DBA para revisão antes de qualquer execução, e comece por uma única instância;
+   - nunca coloque senhas no script nem peça que sejam coladas na conversa: use login paths, `~/.my.cnf` ou o cofre de segredos do cliente;
+   - ao final, confira que todo `instancia_id` gravado existe em `inventario_instancia` (instância sem cadastro fica de fora da análise).
+
 4. **Análise** (`sql/02_analise.sql`, no banco central). Devolve, por cluster: GiB/dia banco→aplicação, aplicação→banco, total medido, total estimado na rede (`gib_dia_total_rede_est`, com fator 1,10), `confianca` e `alerta`.
 
 5. **Exportação.** Salvar o resultado do `02_analise.sql` em CSV (uma linha por cluster) para envio. Não é necessário enviar a tabela `coleta_trafego`, que contém usuários e hosts.
