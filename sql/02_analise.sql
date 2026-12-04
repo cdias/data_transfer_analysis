@@ -1,10 +1,17 @@
--- MySQL 8.0+, no banco central. Rodar após a Foto 1 (preliminar) e a Foto 2 (final).
+-- MySQL 8.0+, no banco central. Rodar após a coleta (uma foto, se a instância tem >= 7 dias de uptime;
+-- caso contrário, após a Foto 2, ~7 dias depois).
 -- Duas fotos sem restart -> (foto2 - foto1) / intervalo.
 -- Só uma foto, ou restart entre as fotos -> foto mais recente / uptime.
 -- Unidade: GiB (1024^3 bytes) por dia, média.
+-- gib_dia_total          = bytes do protocolo MySQL (o que o kit mede; sem cabeçalhos de rede nem ACKs).
+-- gib_dia_total_rede_est = gib_dia_total x fator_rede, estimativa conservadora do tráfego real de rede.
+-- Para exportar o resultado: rodar este arquivo e salvar a saída em CSV (uma linha por cluster).
 USE levantamento_rede;
 
-WITH instancia AS (
+WITH param AS (
+  SELECT 1.10 AS fator_rede   -- +10% (conservador; medido na GCP: +5% a +8% em OLTP com pool e TLS)
+),
+instancia AS (
   SELECT instancia_id, MIN(coletado_em) AS t1, MAX(coletado_em) AS t2
   FROM coleta_trafego GROUP BY instancia_id
 ),
@@ -62,6 +69,8 @@ SELECT ii.cluster_id,
        ROUND(SUM(i.sent_s) * 86400 / POW(1024,3), 1)                AS gib_dia_banco_para_app,
        ROUND(SUM(i.recv_s) * 86400 / POW(1024,3), 1)                AS gib_dia_app_para_banco,
        ROUND(SUM(i.sent_s + i.recv_s) * 86400 / POW(1024,3), 1)     AS gib_dia_total,
+       ROUND(SUM(i.sent_s + i.recv_s) * 86400 / POW(1024,3) * MAX(pa.fator_rede), 1)
+                                                                     AS gib_dia_total_rede_est,
        IF(MIN(i.duas_fotos OR i.up2 >= 7 * 86400)
           AND SUM(i.zerados) = 0 AND COALESCE(SUM(p.n), 0) = 0,
           'alta', 'baixa')                                           AS confianca,
@@ -71,6 +80,7 @@ SELECT ii.cluster_id,
          IF(COALESCE(SUM(p.n), 0) > 0, CONCAT(SUM(p.n), ' conta(s) sumiram na Foto 2'), NULL)
        )                                                             AS alerta
 FROM inst i
+CROSS JOIN param pa
 JOIN inventario_instancia ii USING (instancia_id)
 LEFT JOIN perdida p USING (instancia_id)
 GROUP BY ii.cluster_id
