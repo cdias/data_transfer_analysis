@@ -27,7 +27,6 @@ Este kit **estima** quanto tráfego passaria pela rede entre as aplicações e c
    - Instância no ar há 7 dias ou mais: uma coleta basta.
    - Instância com menos de 7 dias de uptime (ou reiniciada recentemente): repetir a coleta cerca de 7 dias depois.
    - Réplicas sem aplicação conectada retornam quase zero e podem ser puladas.
-   - Se houver MySQL 5.7, conferir se a consulta retorna linhas numa instância 5.7 antes de rodar em todas (não foi testada nessa versão).
    - Se houver muitas conexões ativas, rodar primeiro numa instância e medir o tempo.
 
 4. **Análise** (`sql/02_analise.sql`, no banco central). Devolve, por cluster: GiB/dia banco→aplicação, aplicação→banco, total medido, total estimado na rede (`gib_dia_total_rede_est`, com fator 1,10), `confianca` e `alerta`.

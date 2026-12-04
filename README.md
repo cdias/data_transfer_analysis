@@ -68,7 +68,7 @@ O fator vale para aplicações **com pool de conexões** e consultas de tamanho 
 
 **Teste de referência** (MySQL 8.0.46 Community, laboratório): com **1.500 conexões abertas e 100 contas, em 50 execuções: mediana de 12 ms, p95 de 23 ms, máximo de 28 ms**. É próximo do que agentes de monitoramento (Zabbix, Datadog, PMM etc.) já fazem ao coletar status do MySQL, e aqui roda só duas vezes.
 
-Nesse teste as conexões estavam ociosas. Para montar o resultado, o MySQL percorre todas as sessões abertas, então **vale testar antes de rodar em tudo**: execute a consulta numa instância de produção com muitas conexões ativas (e numa 5.7, se houver) e meça o tempo.
+Nesse teste as conexões estavam ociosas. Para montar o resultado, o MySQL percorre todas as sessões abertas, então **vale testar antes de rodar em tudo**: execute a consulta numa instância de produção com muitas conexões ativas e meça o tempo.
 
 ## Requisitos
 
@@ -93,4 +93,4 @@ Nesse teste as conexões estavam ociosas. Para montar o resultado, o MySQL perco
 
 ## Validação
 
-`01_coleta.sql`, `02_analise.sql` e `03_preflight.sql` foram testados num MySQL local com cenários sintéticos: duas fotos, restart entre fotos, contador zerado, conta que some, foto única e conta de replicação excluída. Também foram validados na GCP, com tráfego real medido por `iptables`: a coleta com 400 conexões ativas (sem efeito mensurável, equivalente a um `SELECT 1` por segundo, em VMs pequenas, por isso os tempos absolutos não servem de referência) e a exclusão do tráfego de replicação por conta (diferença < 1%). A coleta (`01`) **não** foi testada na versão 5.7, e o teste cobre uma única zona.
+`01_coleta.sql`, `02_analise.sql` e `03_preflight.sql` foram testados num MySQL local com cenários sintéticos: duas fotos, restart entre fotos, contador zerado, conta que some, foto única e conta de replicação excluída. Também foram validados na GCP, com tráfego real medido por `iptables`: a coleta com 400 conexões ativas (sem efeito mensurável, equivalente a um `SELECT 1` por segundo, em VMs pequenas, por isso os tempos absolutos não servem de referência) e a exclusão do tráfego de replicação por conta (diferença < 1%). O `03_preflight.sql` e o `01_coleta.sql` também foram testados num MySQL 5.7.44 (retornaram as contas e os contadores esperados). O teste na GCP cobre uma única zona.
