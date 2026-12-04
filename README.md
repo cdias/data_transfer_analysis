@@ -1,6 +1,8 @@
-# Levantamento de tráfego aplicação ↔ MySQL
+# Estimativa de tráfego aplicação ↔ MySQL
 
-Kit para medir o volume de dados que hoje trafega entre as aplicações e cada banco MySQL. É o mesmo volume que, com o banco no TiDB Cloud, passaria a atravessar a rede entre o ambiente do cliente e o do cluster TiDB Cloud (Private Service Connect, PrivateLink ou VPC Peering, conforme a nuvem). É o insumo para estimar o custo de conectividade.
+> **Isto é uma estimativa.** Ela se baseia em uma foto do momento (contadores acumulados do MySQL até o dia da coleta) e pode variar conforme mudanças na demanda aos bancos de dados, como sazonalidade, novas aplicações e picos de uso.
+
+Kit para estimar o volume de dados que hoje trafega entre as aplicações e cada banco MySQL. É o mesmo volume que, com o banco no TiDB Cloud, passaria a atravessar a rede entre o ambiente do cliente e o do cluster TiDB Cloud (Private Service Connect, PrivateLink ou VPC Peering, conforme a nuvem). É o insumo para estimar o custo de conectividade.
 
 ## O que entra e o que fica de fora
 
@@ -56,7 +58,9 @@ O resultado é uma **média diária**. `gib_dia_total` é o que o kit mede; `gib
 
 A coleta mede os bytes do **protocolo MySQL**. Ela **não considera os cabeçalhos de rede (IP/TCP), os ACKs nem o overhead do TLS**, que existem no tráfego real e entram na cobrança de conectividade. Por isso o kit sempre subestima um pouco a rede real.
 
-Para compensar, o `02_analise.sql` aplica um **fator de +10%** (`fator_rede = 1.10`, editável no início do arquivo) e entrega o resultado em `gib_dia_total_rede_est`. O valor é conservador: em testes na GCP com aplicações que usam pool de conexões e TLS, o excesso medido foi de +5% a +8% (detalhes em *Limitações*). Se o perfil dominante for de consultas muito pequenas (lookups por chave) o excesso pode ser maior; com resultados grandes, é menor que 1%.
+Para compensar, o `02_analise.sql` aplica um **fator de +10%** (`fator_rede = 1.10`, editável no início do arquivo) e entrega o resultado em `gib_dia_total_rede_est`. O valor é conservador: em testes na GCP com aplicações que usam pool de conexões e TLS, o excesso medido ficou entre 0,5% e 8% (detalhes em *Limitações*).
+
+O fator vale para aplicações **com pool de conexões** e consultas de tamanho típico. Para cargas dominadas por lookups de uma única linha, ou por aplicações que abrem uma conexão por consulta, o excesso pode ser maior; vale confirmar o perfil dos bancos de maior volume com o time responsável.
 
 ## Impacto da coleta
 
@@ -74,17 +78,15 @@ Nesse teste as conexões estavam ociosas. Para montar o resultado, o MySQL perco
 
 ## Limitações
 
-- **Bytes medidos = protocolo MySQL**, antes do TLS e sem cabeçalhos IP/TCP/ACKs. O tráfego faturado é maior, e a diferença depende do perfil de uso. Medido na GCP (3 VMs e2-small na mesma zona, MySQL 8.0.46, MTU 1460), comparando o kit com contadores `iptables` por par de IPs (média de 3 repetições de 120 s, variação ≤ 0,4 p.p.):
+- **Bytes medidos = protocolo MySQL**, antes do TLS e sem cabeçalhos IP/TCP/ACKs; o tráfego faturado é maior. Medido na GCP (3 VMs e2-small na mesma zona, MySQL 8.0.46), comparando o kit com contadores `iptables` por par de IPs, para aplicações com pool de conexões e TLS ligado:
 
-  | Perfil | Overhead total sem TLS | Overhead total com TLS |
-  |---|---|---|
-  | resultado grande | +0,3% | +0,5% |
-  | OLTP misto (read/write) | +5,5% | +7,7% |
-  | leitura na réplica | +4,5% | +6,3% |
-  | consultas minúsculas (point select) | +48,5% | +69,0% |
-  | sem pool (1 conexão por query) | +139,5% | +735,5% |
+  | Perfil | Excesso da rede sobre o kit |
+  |---|---|
+  | resultado grande | +0,5% |
+  | leitura na réplica | +6,3% |
+  | OLTP misto (read/write) | +7,7% |
 
-  Para OLTP típico com TLS, um fator de **+5% a +8%** sobre o volume do kit cobre a diferença; o kit usa **+10%** por conservadorismo. O sentido banco → aplicação responde por quase todo o volume e sofre pouco (+0,1% a +3,8% em OLTP e resultados grandes). O sentido aplicação → banco tem percentual alto (+146% a +327%), mas volume absoluto pequeno. Aplicações sem pool de conexões e com consultas muito pequenas são o caso em que o kit mais subestima, e vale conferir o uso de pool antes de aplicar o fator. Um teste ponta a ponta com os SQLs deste kit (OLTP no primário e leitura na réplica em paralelo) deu +7,3% sobre a rede real. Para um fator por cliente, repita a comparação em 1–2 VMs dedicadas: delta dos contadores do MySQL contra o contador da interface de rede no mesmo período (descontando replicação e backup).
+  Um teste ponta a ponta com os SQLs deste kit (OLTP no primário e leitura na réplica em paralelo) deu +7,3%. Por isso o kit usa **+10%**. Cargas dominadas por consultas de uma linha, ou sem pool de conexões, ficam fora dessa faixa e o excesso pode ser bem maior. Para um fator específico, compare em 1–2 VMs dedicadas o delta dos contadores do MySQL com o contador da interface de rede no mesmo período (descontando replicação e backup).
 - **`status_by_account` zera** em restart ou `TRUNCATE`. O restart é tratado pela análise; o `TRUNCATE` é sinalizado em `alerta`.
 - Métricas de VM (Zabbix, Cloud Monitoring) não servem como fonte principal: não separam aplicação de replicação e backup.
 - Unidade: GiB (1024³ bytes).
